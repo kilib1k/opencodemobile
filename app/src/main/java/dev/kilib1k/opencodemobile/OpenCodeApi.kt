@@ -25,16 +25,16 @@ class OpenCodeApi {
             text
         }
     }
-    suspend fun health(): Boolean = runCatching { call("/api/info").contains("ready") || true }.getOrDefault(false)
+    suspend fun health(): Boolean = runCatching { call("/api/info"); true }.getOrDefault(false)
     suspend fun newSession(directory: String): String =
-        JSONObject(call("/api/session?directory=${enc(directory)}", "POST", JSONObject())).optString("id")
+        JSONObject(call("/api/session", "POST", JSONObject().put("directory", directory))).optString("id")
 
     suspend fun prompt(id: String, directory: String, text: String, model: String): String {
         val body = JSONObject().put("parts", JSONArray().put(JSONObject().put("type", "text").put("text", text)))
         if (model.contains("/")) body.put("model", JSONObject().put("providerID", model.substringBefore("/")).put("id", model.substringAfter("/")))
-        call("/api/session/$id/prompt?directory=${enc(directory)}", "POST", body)
-        call("/api/experimental/session/$id/wait?directory=${enc(directory)}", "POST")
-        return call("/api/session/$id/message?limit=30&order=desc&directory=${enc(directory)}")
+        call("/api/session/$id/prompt", "POST", body)
+        call("/api/experimental/session/$id/wait", "POST")
+        return call("/api/session/$id/message?limit=30&order=desc")
     }
     suspend fun providers() = JSONObject(call("/api/provider"))
     suspend fun models() = call("/api/model")
