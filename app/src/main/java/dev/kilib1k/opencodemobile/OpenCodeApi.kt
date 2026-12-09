@@ -39,7 +39,11 @@ class OpenCodeApi {
     }
 
     suspend fun prompt(id: String, directory: String, text: String, model: String): String {
-        val body = JSONObject().put("parts", JSONArray().put(JSONObject().put("type", "text").put("text", text)))
+        // Current OpenCode prompt route validates a top-level "prompt" field.
+        // Keep parts as a compatibility representation for servers that still consume message parts.
+        val body = JSONObject()
+            .put("prompt", text)
+            .put("parts", JSONArray().put(JSONObject().put("type", "text").put("text", text)))
         if (model.contains("/")) body.put("model", JSONObject().put("providerID", model.substringBefore("/")).put("id", model.substringAfter("/")))
         val safeId = enc(id)
         call("/api/session/$safeId/prompt?location[directory]=${enc(directory)}", "POST", body)
