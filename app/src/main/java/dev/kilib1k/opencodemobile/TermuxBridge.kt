@@ -63,7 +63,7 @@ class TermuxBridge(private val context: Context) {
     }
 
     suspend fun readServerLog(): String = runCatching {
-        runAndWait("tail -n 100 /root/opencode-server.log 2>/dev/null || echo 'Лог сервера не найден'")
+        runAndWait("proot-distro login debian -- bash -lc \"tail -n 100 /root/opencode-server.log 2>/dev/null || echo \\\"Лог сервера не найден\\\"\"")
     }.getOrDefault("Не удалось получить лог сервера из Debian.")
 
     private suspend fun runLogged(command: String, stage: String, progress: Float, onProgress: (Float, String, String) -> Unit) {
