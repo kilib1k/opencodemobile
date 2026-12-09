@@ -46,6 +46,8 @@ private fun App() {
     var busy by remember { mutableStateOf(false) }
     var setupProgress by remember { mutableStateOf<Float?>(null) }
     var setupStage by remember { mutableStateOf("") }
+    var setupLog by remember { mutableStateOf("") }
+    var showSetupLog by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
     var snackbar by remember { mutableStateOf("") }
     var session by remember { mutableStateOf("") }
@@ -84,14 +86,21 @@ private fun App() {
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
                 when (tab) {
-                    Tab.Home -> HomeScreen(termux, server, busy, notice, setupProgress, setupStage,
+                    Tab.Home -> HomeScreen(termux, server, busy, notice, setupProgress, setupStage, setupLog, { showSetupLog = true },
                         check = { termux = bridge.installed(); if (!termux) snackbar = "Установите Termux из F-Droid или GitHub" },
                         setup = { launchTask {
                             setupProgress = 0f
                             try {
-                                bridge.setup { value, stage -> setupProgress = value; setupStage = stage }
-                                notice = "Debian и OpenCode готовы"
-                                snackbar = "Окружение успешно настроено"
+                                bridge.setup { value, stage, log -> setupProgress = value; setupStage = stage; setupLog = log }
+                                notice = "OpenCode готов. Запускаю сервер…"
+                                bridge.startServer()
+                                repeat(20) {
+                                    delay(600)
+                                    server = api.health()
+                                    if (server) return@repeat
+                                }
+                                if (server) { tab = Tab.Chat; snackbar = "OpenCode запущен — можно работать" }
+                                else snackbar = "OpenCode установлен, но сервер не ответил. Проверь логи."
                             } catch (e: Exception) {
                                 notice = "Ошибка настройки: ${e.message}"
                                 throw e
@@ -150,13 +159,16 @@ private fun App() {
                     )
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
+                if (showSetupLog) {
+                    AlertDialog(onDismissRequest = { showSetupLog = false }, title = { Text("Логи установки") }, text = { Text(setupLog.ifBlank { "Лог пока пуст. Начни установку окружения." }, Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }, confirmButton = { TextButton(onClick = { showSetupLog = false }) { Text("Закрыть") } })
+                }
             }
         }
     }
 }
 
 @Composable
-private fun HomeScreen(termux: Boolean, server: Boolean, busy: Boolean, status: String, setupProgress: Float?, setupStage: String, check: () -> Unit, setup: () -> Unit, start: () -> Unit) {
+private fun HomeScreen(termux: Boolean, server: Boolean, busy: Boolean, status: String, setupProgress: Float?, setupStage: String, setupLog: String, showLog: () -> Unit, check: () -> Unit, setup: () -> Unit, start: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
             Column(Modifier.padding(22.dp)) {
@@ -185,6 +197,7 @@ private fun HomeScreen(termux: Boolean, server: Boolean, busy: Boolean, status: 
                     Text(setupStage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("${(setupProgress * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
                 }
+                OutlinedButton(onClick = showLog, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Terminal, null); Spacer(Modifier.width(8.dp)); Text("Логи установки") }
             }
         }
         Text("Зеркало репозиториев Termux можно выбрать через termux-change-repo в самом Termux перед установкой.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -232,9 +245,17 @@ private fun FilesScreen(directory: String, setDirectory: (String) -> Unit, files
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text("Файлы проекта", style = MaterialTheme.typography.headlineSmall)
         OutlinedTextField(directory, setDirectory, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Путь в Debian") })
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = { load(directory) }) { Icon(Icons.Rounded.FolderOpen, null); Text("Открыть") }
-            OutlinedButton(onClick = { setDirectory("/root"); load("/root") }) { Text("Домой") }
+            OutlinedButton(onClick = {
+                val parent = directory.trimEnd('/').substringBeforeLast('/', "").ifBlank { "/" }
+                setDirectory(parent); load(parent)
+            }, enabled = directory != "/") { Icon(Icons.Rounded.ArrowUpward, null); Text("Вверх") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("/root", "/workspace", "/tmp").forEach { path ->
+                AssistChip(onClick = { setDirectory(path); load(path) }, label = { Text(path) }, leadingIcon = { Icon(Icons.Rounded.Folder, null) })
+            }
         }
         if (openedPath.isNotBlank()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -245,7 +266,7 @@ private fun FilesScreen(directory: String, setDirectory: (String) -> Unit, files
             Text(content, Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(8.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
         } else {
             LazyColumn(Modifier.weight(1f)) {
-                items(files) { name -> ListItem(headlineContent = { Text(name) }, leadingContent = { Icon(Icons.Rounded.InsertDriveFile, null) }, modifier = Modifier.fillMaxWidth().clickable { open(name) })
+                items(files) { name -> ListItem(headlineContent = { Text(name) }, leadingContent = { Icon(if (name.endsWith("/")) Icons.Rounded.Folder else Icons.Rounded.InsertDriveFile, null) }, modifier = Modifier.fillMaxWidth().clickable { open(name) })
                 }
             }
             Text("Содержимое каталога будет показано после загрузки.", style = MaterialTheme.typography.bodySmall)
@@ -262,7 +283,7 @@ private fun ModelsScreen(provider: String, setProvider: (String) -> Unit, key: S
     var endpoint by remember { mutableStateOf("https://api.example.com/v1") }
     var customModel by remember { mutableStateOf("model-id") }
     var customKey by remember { mutableStateOf("") }
-    val providers = listOf("anthropic" to "Claude", "openai" to "OpenAI / ChatGPT", "google" to "Google Gemini", "openrouter" to "OpenRouter", "deepseek" to "DeepSeek", "xai" to "xAI", "groq" to "Groq")
+    val providers = listOf("anthropic" to "Claude", "openai" to "OpenAI / ChatGPT", "google" to "Google Gemini", "openrouter" to "OpenRouter", "deepseek" to "DeepSeek", "xai" to "xAI", "groq" to "Groq", "opencode" to "OpenCode Zen / Console")
     var expanded by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Провайдеры и модели", style = MaterialTheme.typography.headlineSmall)
@@ -275,6 +296,29 @@ private fun ModelsScreen(provider: String, setProvider: (String) -> Unit, key: S
         }
         OutlinedTextField(key, setKey, Modifier.fillMaxWidth(), label = { Text("API-ключ") }, singleLine = true)
         Button(onClick = connect, enabled = key.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Подключить провайдера") }
+        if (provider == "opencode") {
+            Text("Бесплатные модели OpenCode", style = MaterialTheme.typography.titleLarge)
+            Text("Войди в OpenCode Console, создай API key и подключи его выше. Бесплатные модели могут иметь дневные лимиты и меняться.")
+            val freeModels = listOf(
+                "Big Pickle" to "big-pickle",
+                "DeepSeek V4.1 Flash Free" to "deepseek-v4.1-flash-free",
+                "MiMo-V2.6 Flash Free" to "mimo-v2.6-flash-free",
+                "Nemotron 3.5 Lightning Free" to "nemotron-3.5-lightning-free",
+                "Nemotron 3.5 Super VL Free" to "nemotron-3.5-super-vl-free",
+                "Muse Ember 1.1 Free" to "muse-ember-1.1-free",
+                "Tidepool Alpha Free" to "tidepool-alpha-free",
+                "Seaglass Alpha Free" to "seaglass-alpha-free",
+                "Iceman Free" to "iceman-free",
+                "Flint 40B Free" to "flint-40b-free",
+                "Hy4 Flash Free" to "hy4-flash-free",
+                "SubQ Savant 1.4 Free" to "subq-savant-1.4-free"
+            )
+            freeModels.forEach { (title, id) ->
+                OutlinedButton(onClick = { setModel("opencode/$id") }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (model == "opencode/$id") "✓ $title" else title)
+                }
+            }
+        }
         HorizontalDivider()
         Text("Активная модель", style = MaterialTheme.typography.titleLarge)
         OutlinedTextField(model, setModel, Modifier.fillMaxWidth(), label = { Text("provider/model") }, placeholder = { Text("anthropic/claude-sonnet-4-5") })
