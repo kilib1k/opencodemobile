@@ -102,14 +102,32 @@ private fun App() {
                     )
                     Tab.Files -> FilesScreen(directory, { directory = it }, fileList, openedPath, openedText,
                         load = { path -> launchTask {
-                            val arr = api.listFiles(directory, path)
+                            val response = api.listFiles(directory, path)
+                            val arr = response.optJSONArray("items") ?: response.optJSONArray("files") ?: JSONArray()
                             fileList = (0 until arr.length()).mapNotNull { i ->
                                 val o = arr.optJSONObject(i)
-                                o?.optString("name")?.takeIf { it.isNotBlank() } ?: arr.optString(i).takeIf { it.isNotBlank() }
+                                if (o == null) arr.optString(i).takeIf { it.isNotBlank() }
+                                else {
+                                    val name = o.optString("name").ifBlank { o.optString("path").substringAfterLast("/") }
+                                    if (name.isBlank()) null else if (o.optString("type") == "directory" || o.optBoolean("isDirectory")) "$name/" else name
+                                }
                             }
                             openedPath = ""; openedText = ""
                         } },
-                        open = { name -> if (name.isBlank()) { openedPath = ""; openedText = "" } else launchTask {
+                        open = { name -> if (name.isBlank()) { openedPath = ""; openedText = "" } else if (name.endsWith("/")) {
+                            directory = (directory.trimEnd('/') + "/" + name.trimEnd('/'))
+                            launchTask {
+                                val response = api.listFiles(directory, directory)
+                                val arr = response.optJSONArray("items") ?: response.optJSONArray("files") ?: JSONArray()
+                                fileList = (0 until arr.length()).mapNotNull { i ->
+                                    val o = arr.optJSONObject(i)
+                                    if (o == null) arr.optString(i).takeIf { it.isNotBlank() } else {
+                                        val n = o.optString("name").ifBlank { o.optString("path").substringAfterLast("/") }
+                                        if (n.isBlank()) null else if (o.optString("type") == "directory" || o.optBoolean("isDirectory")) "$n/" else n
+                                    }
+                                }
+                            }
+                        } else launchTask {
                             val path = if (directory.endsWith("/")) directory + name else "$directory/$name"
                             openedPath = path; openedText = api.readFile(directory, path)
                         } }
