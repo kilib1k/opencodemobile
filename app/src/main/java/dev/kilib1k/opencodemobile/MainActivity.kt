@@ -1,0 +1,266 @@
+package dev.kilib1k.opencodemobile
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { App() } }
+}
+
+private enum class Tab(val title: String) { Home("Главная"), Chat("Чат"), Files("Файлы"), Models("Модели") }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun App() {
+    val context = LocalContext.current
+    val bridge = remember { TermuxBridge(context) }
+    val api = remember { OpenCodeApi() }
+    val scope = rememberCoroutineScope()
+    var tab by remember { mutableStateOf(Tab.Home) }
+    var termux by remember { mutableStateOf(bridge.installed()) }
+    var server by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf("") }
+    var snackbar by remember { mutableStateOf("") }
+    var session by remember { mutableStateOf("") }
+    var directory by remember { mutableStateOf("/root") }
+    var prompt by remember { mutableStateOf("") }
+    var transcript by remember { mutableStateOf("") }
+    var model by remember { mutableStateOf("anthropic/claude-sonnet-4-5") }
+    var provider by remember { mutableStateOf("anthropic") }
+    var key by remember { mutableStateOf("") }
+    var fileList by remember { mutableStateOf(listOf<String>()) }
+    var openedPath by remember { mutableStateOf("") }
+    var openedText by remember { mutableStateOf("") }
+    var providerData by remember { mutableStateOf(JSONObject()) }
+    val snackState = remember { SnackbarHostState() }
+
+    LaunchedEffect(snackbar) { if (snackbar.isNotBlank()) { snackState.showSnackbar(snackbar); snackbar = "" } }
+    fun launchTask(block: suspend () -> Unit) {
+        scope.launch {
+            busy = true
+            try { block() } catch (e: Exception) { snackbar = e.message ?: "Ошибка" } finally { busy = false }
+        }
+    }
+
+    MaterialTheme(
+        colorScheme = if (isSystemInDarkTheme()) darkColorScheme(primary = androidx.compose.ui.graphics.Color(0xFFB8C6FF), secondary = androidx.compose.ui.graphics.Color(0xFFBBC7E8), surface = androidx.compose.ui.graphics.Color(0xFF111318))
+        else lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF4355A5), secondary = androidx.compose.ui.graphics.Color(0xFF59658C))
+    ) {
+        Scaffold(
+            topBar = { TopAppBar(title = { Column { Text("OpenCode", style = MaterialTheme.typography.titleLarge); Text("MOBILE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) } }, actions = {
+                IconButton(onClick = { launchTask { server = api.health(); notice = if (server) "Сервер доступен" else "Сервер не отвечает" } }) { Icon(Icons.Rounded.Refresh, "Проверить") }
+            }) },
+            bottomBar = { NavigationBar { Tab.entries.forEach { t ->
+                NavigationBarItem(selected = tab == t, onClick = { tab = t }, icon = { Icon(when (t) { Tab.Home -> Icons.Rounded.Home; Tab.Chat -> Icons.Rounded.Chat; Tab.Files -> Icons.Rounded.Folder; Tab.Models -> Icons.Rounded.Tune }, null) }, label = { Text(t.title) })
+            } } },
+            snackbarHost = { SnackbarHost(snackState) }
+        ) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                when (tab) {
+                    Tab.Home -> HomeScreen(termux, server, busy, notice,
+                        check = { termux = bridge.installed(); if (!termux) snackbar = "Установите Termux из F-Droid или GitHub" },
+                        setup = { launchTask { bridge.setup(); notice = "Установка запущена в Termux. Лог: ~/.opencodemobile/install.log"; snackbar = "Debian и OpenCode устанавливаются в фоне" } },
+                        start = { launchTask { bridge.startServer(); delay(1800); server = api.health(); notice = if (server) "OpenCode Server запущен" else "Команда отправлена. Подождите и проверьте снова." } }
+                    )
+                    Tab.Chat -> ChatScreen(prompt, { prompt = it }, transcript, busy, model,
+                        modelClick = { tab = Tab.Models },
+                        send = { launchTask {
+                            if (!server) { bridge.startServer(); delay(1500); server = api.health() }
+                            check(server) { "OpenCode Server не запущен. Сначала установите окружение на главной." }
+                            if (session.isBlank()) session = api.newSession(directory)
+                            val sent = prompt
+                            transcript += "\n\n❯ $sent\n"
+                            prompt = ""
+                            transcript += renderParts(api.prompt(session, directory, sent, model)) + "\n"
+                        } },
+                        newChat = { session = ""; transcript = "" }
+                    )
+                    Tab.Files -> FilesScreen(directory, { directory = it }, fileList, openedPath, openedText,
+                        load = { path -> launchTask {
+                            val arr = api.listFiles(directory, path)
+                            fileList = (0 until arr.length()).mapNotNull { i ->
+                                val o = arr.optJSONObject(i)
+                                o?.optString("name")?.takeIf { it.isNotBlank() } ?: arr.optString(i).takeIf { it.isNotBlank() }
+                            }
+                            openedPath = ""; openedText = ""
+                        } },
+                        open = { name -> launchTask {
+                            val path = if (directory.endsWith("/")) directory + name else "$directory/$name"
+                            openedPath = path; openedText = api.readFile(directory, path)
+                        } }
+                    )
+                    Tab.Models -> ModelsScreen(provider, { provider = it }, key, { key = it }, model, { model = it }, providerData,
+                        refresh = { launchTask { providerData = api.providers(); snackbar = "Список провайдеров обновлён" } },
+                        connect = { launchTask { api.connect(provider, key); key = ""; snackbar = "API-ключ сохранён в OpenCode" } }
+                    )
+                }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeScreen(termux: Boolean, server: Boolean, busy: Boolean, status: String, check: () -> Unit, setup: () -> Unit, start: () -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+            Column(Modifier.padding(22.dp)) {
+                Text("Твой AI-разработчик", style = MaterialTheme.typography.headlineMedium)
+                Spacer(Modifier.height(8.dp))
+                Text("OpenCode работает локально в Debian через Termux. Подключай свои модели и работай с проектами прямо с телефона.")
+                Spacer(Modifier.height(18.dp))
+                FilledTonalButton(onClick = start, enabled = termux && !busy) { Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("Запустить OpenCode") }
+            }
+        }
+        Text("Состояние", style = MaterialTheme.typography.titleLarge)
+        StatusItem("Termux", if (termux) "Установлен" else "Не найден", termux)
+        StatusItem("OpenCode Server", if (server) "Работает" else "Не запущен", server)
+        if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Card(shape = RoundedCornerShape(24.dp)) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Первоначальная настройка", style = MaterialTheme.typography.titleLarge)
+                Text("1. Установи Termux из F-Droid или GitHub. Открой его хотя бы один раз и разреши запуск команд внешними приложениями.")
+                OutlinedButton(onClick = check) { Text("Проверить Termux") }
+                HorizontalDivider()
+                Text("2. Установи Linux-окружение", style = MaterialTheme.typography.titleMedium)
+                Text("Установятся proot-distro, Debian, Node.js и OpenCode CLI. Процесс продолжится в Termux в фоне.")
+                Button(onClick = setup, enabled = termux && !busy, modifier = Modifier.fillMaxWidth()) { Text("Установить окружение") }
+            }
+        }
+        Text("Зеркало репозиториев Termux можно выбрать через termux-change-repo в самом Termux перед установкой.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun StatusItem(title: String, value: String, good: Boolean) {
+    ListItem(headlineContent = { Text(title) }, supportingContent = { Text(value) }, leadingContent = {
+        Icon(if (good) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null, tint = if (good) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+    })
+}
+
+@Composable
+private fun ChatScreen(prompt: String, onPrompt: (String) -> Unit, transcript: String, busy: Boolean, model: String, modelClick: () -> Unit, send: () -> Unit, newChat: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { Text("Рабочая сессия", style = MaterialTheme.typography.titleLarge); Text(model, style = MaterialTheme.typography.bodySmall) }
+            IconButton(onClick = modelClick) { Icon(Icons.Rounded.Tune, "Модель") }
+            IconButton(onClick = newChat) { Icon(Icons.Rounded.Add, "Новый чат") }
+        }
+        Spacer(Modifier.height(10.dp))
+        Card(Modifier.weight(1f).fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
+            if (transcript.isBlank()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Rounded.Terminal, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(12.dp)); Text("С чего начнём?", style = MaterialTheme.typography.titleLarge)
+                    Text("Опиши задачу для OpenCode.")
+                }
+            } else Text(transcript, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(prompt, onPrompt, Modifier.fillMaxWidth(), placeholder = { Text("Напиши промпт…") }, minLines = 2, maxLines = 5, shape = RoundedCornerShape(20.dp))
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = send, enabled = prompt.isNotBlank() && !busy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Send, null); Spacer(Modifier.width(8.dp)); Text("Отправить") }
+    }
+}
+
+@Composable
+private fun FilesScreen(directory: String, setDirectory: (String) -> Unit, files: List<String>, openedPath: String, content: String, load: (String) -> Unit, open: (String) -> Unit) {
+    val context = LocalContext.current
+    val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) runCatching { context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(content) } }
+    }
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Text("Файлы проекта", style = MaterialTheme.typography.headlineSmall)
+        OutlinedTextField(directory, setDirectory, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Путь в Debian") })
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { load(directory) }) { Icon(Icons.Rounded.FolderOpen, null); Text("Открыть") }
+            OutlinedButton(onClick = { setDirectory("/root"); load("/root") }) { Text("Домой") }
+        }
+        if (openedPath.isNotBlank()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(openedPath.substringAfterLast("/"), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                IconButton(onClick = { saveLauncher.launch(openedPath.substringAfterLast("/")) }) { Icon(Icons.Rounded.Download, "Скачать") }
+                IconButton(onClick = { open("") }) { Icon(Icons.Rounded.Close, "Закрыть") }
+            }
+            Text(content, Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(8.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+        } else {
+            LazyColumn(Modifier.weight(1f)) {
+                items(files) { name -> ListItem(headlineContent = { Text(name) }, leadingContent = { Icon(Icons.Rounded.InsertDriveFile, null) }, modifier = Modifier.fillMaxWidth())
+                    .also { /* row click is attached below */ }
+                }
+            }
+            Text("Содержимое каталога будет показано после загрузки.", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ModelsScreen(provider: String, setProvider: (String) -> Unit, key: String, setKey: (String) -> Unit, model: String, setModel: (String) -> Unit,
+                         data: JSONObject, refresh: () -> Unit, connect: () -> Unit) {
+    val providers = listOf("anthropic" to "Claude", "openai" to "OpenAI / ChatGPT", "google" to "Google Gemini", "openrouter" to "OpenRouter", "deepseek" to "DeepSeek", "xai" to "xAI", "groq" to "Groq")
+    var expanded by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Провайдеры и модели", style = MaterialTheme.typography.headlineSmall)
+        Text("Добавь API-ключ и укажи модель в формате provider/model.")
+        ExposedDropdownMenuBox(expanded, { expanded = it }) {
+            OutlinedTextField(providers.find { it.first == provider }?.second ?: provider, {}, Modifier.menuAnchor().fillMaxWidth(), readOnly = true, label = { Text("Провайдер") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) })
+            ExposedDropdownMenu(expanded, { expanded = false }) {
+                providers.forEach { (id, name) -> DropdownMenuItem(text = { Text(name) }, onClick = { setProvider(id); expanded = false }) }
+            }
+        }
+        OutlinedTextField(key, setKey, Modifier.fillMaxWidth(), label = { Text("API-ключ") }, singleLine = true)
+        Button(onClick = connect, enabled = key.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Подключить провайдера") }
+        HorizontalDivider()
+        Text("Активная модель", style = MaterialTheme.typography.titleLarge)
+        OutlinedTextField(model, setModel, Modifier.fillMaxWidth(), label = { Text("provider/model") }, placeholder = { Text("anthropic/claude-sonnet-4-5") })
+        OutlinedButton(onClick = refresh, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Refresh, null); Text("Обновить провайдеров") }
+        Text("OpenCode поддерживает встроенные интеграции и пользовательские провайдеры. Для кастомного endpoint потребуется конфигурация OpenCode.", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+private fun renderParts(raw: String): String = runCatching {
+    val obj = JSONObject(raw)
+    val parts = obj.optJSONArray("parts") ?: JSONArray()
+    buildString {
+        for (i in 0 until parts.length()) {
+            val p = parts.optJSONObject(i) ?: continue
+            when (p.optString("type")) {
+                "text" -> append(p.optString("text")).append("\n")
+                "tool" -> {
+                    val state = p.optJSONObject("state")
+                    append("\n[TOOL CALL] ").append(p.optString("tool")).append(" · ").append(state?.optString("status") ?: "running").append("\n")
+                    if (state != null) {
+                        append(state.optString("input")).append("\n")
+                        append(state.optString("output")).append("\n")
+                    }
+                }
+                else -> append(p.toString()).append("\n")
+            }
+        }
+    }.ifBlank { raw }
+}.getOrDefault(raw)

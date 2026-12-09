@@ -1,0 +1,27 @@
+package dev.kilib1k.opencodemobile
+
+import android.content.Context
+import android.content.Intent
+
+class TermuxBridge(private val context: Context) {
+    fun installed(): Boolean = runCatching { context.packageManager.getPackageInfo("com.termux", 0) }.isSuccess
+
+    fun run(command: String) {
+        check(installed()) { "Установите Termux из F-Droid или официального GitHub." }
+        check(context.checkSelfPermission("com.termux.permission.RUN_COMMAND") == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            "Разрешите OpenCode Mobile запуск команд в Termux в настройках Termux."
+        }
+        val intent = Intent("com.termux.RUN_COMMAND").apply {
+            setClassName("com.termux", "com.termux.app.RunCommandService")
+            putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash")
+            putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-lc", command))
+            putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
+            putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
+        }
+        context.startService(intent)
+    }
+
+    fun setup() = run("""mkdir -p "$HOME/.opencodemobile"; (pkg update -y && pkg install -y proot-distro nodejs-lts && proot-distro install debian && proot-distro login debian -- bash -lc 'apt-get update && apt-get install -y nodejs npm ca-certificates git curl && npm install -g @opencode/cli' && echo READY) > "$HOME/.opencodemobile/install.log" 2>&1""")
+
+    fun startServer() = run("""proot-distro login debian -- bash -lc 'if ! pgrep -f "opencode serve" >/dev/null; then nohup opencode serve --hostname 127.0.0.1 --port 4096 > "$HOME/opencode-server.log" 2>&1 & fi'""")
+}
