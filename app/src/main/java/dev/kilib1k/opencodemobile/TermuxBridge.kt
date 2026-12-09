@@ -62,6 +62,10 @@ class TermuxBridge(private val context: Context) {
         }
     }
 
+    suspend fun readServerLog(): String = runCatching {
+        runAndWait("tail -n 100 /root/opencode-server.log 2>/dev/null || echo 'Лог сервера не найден'")
+    }.getOrDefault("Не удалось получить лог сервера из Debian.")
+
     private suspend fun runLogged(command: String, stage: String, progress: Float, onProgress: (Float, String, String) -> Unit) {
         val id = UUID.randomUUID().toString().replace("-", "")
         val home = "/data/data/com.termux/files/home"
@@ -132,7 +136,7 @@ opencode --version
         val patch = JSONObject().put("provider", JSONObject().put(id, provider))
         val encoded = Base64.encodeToString(patch.toString().toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
         run("""
-proot-distro login debian -- bash -lc 'mkdir -p ~/.config/opencode; node -e '\''const fs=require("fs"),p=process.env.HOME+"/.config/opencode/opencode.json";let c={};try{c=JSON.parse(fs.readFileSync(p,"utf8"))}catch{};const x=JSON.parse(Buffer.from("$encoded","base64").toString());c.provider={...(c.provider||{}),...x.provider};fs.writeFileSync(p,JSON.stringify(c,null,2))'\'''
+proot-distro login debian -- bash -lc 'mkdir -p ~/.config/opencode; node -e '''const fs=require("fs"),p=process.env.HOME+"/.config/opencode/opencode.json";let c={};try{c=JSON.parse(fs.readFileSync(p,"utf8"))}catch{};const x=JSON.parse(Buffer.from("$encoded","base64").toString());c.provider={...(c.provider||{}),...x.provider};fs.writeFileSync(p,JSON.stringify(c,null,2))''''
 """)
     }
 
