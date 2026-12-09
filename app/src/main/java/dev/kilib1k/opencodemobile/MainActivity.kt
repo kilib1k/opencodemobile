@@ -178,7 +178,7 @@ private fun HomeScreen(termux: Boolean, server: Boolean, busy: Boolean, status: 
                 OutlinedButton(onClick = check) { Text("Проверить Termux") }
                 HorizontalDivider()
                 Text("2. Установи Linux-окружение", style = MaterialTheme.typography.titleMedium)
-                Text("Установятся proot-distro, Debian, Node.js и OpenCode CLI. Процесс продолжится в Termux в фоне.")
+                Text("Приложение проверит существующий Debian и OpenCode, установит только недостающие компоненты и покажет ход каждого этапа.")
                 Button(onClick = setup, enabled = termux && !busy, modifier = Modifier.fillMaxWidth()) { Text(if (setupProgress != null) "Настройка…" else "Установить окружение") }
                 if (setupProgress != null) {
                     LinearProgressIndicator(progress = { setupProgress }, modifier = Modifier.fillMaxWidth())
