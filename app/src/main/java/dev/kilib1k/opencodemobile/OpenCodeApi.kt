@@ -41,9 +41,10 @@ class OpenCodeApi {
     suspend fun prompt(id: String, directory: String, text: String, model: String): String {
         require(text.isNotBlank()) { "Сообщение пустое" }
 
-        // OpenCode 2.x accepts a text field. The old prompt/parts payload is from API v1.
+        // OpenCode 2.x expects the PromptInput object nested inside the prompt property.
+        val promptInput = JSONObject().put("text", text)
         val body = JSONObject()
-            .put("text", text)
+            .put("prompt", promptInput)
             .put("delivery", "steer")
 
         val safeId = enc(id)
