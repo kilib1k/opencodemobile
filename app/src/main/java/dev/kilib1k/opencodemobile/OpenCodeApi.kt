@@ -44,6 +44,6 @@ class OpenCodeApi {
     suspend fun listFiles(directory: String, path: String): JSONObject =
         JSONObject(call("/api/fs/list?path=${enc(path)}&location[directory]=${enc(directory)}"))
     suspend fun readFile(directory: String, path: String): String =
-        call("/api/fs/read/${path.trimStart('/').split("/").joinToString("/") { enc(it) }}?location[directory]=${enc(directory)}")
+        call("/api/fs/read/${path.removePrefix(directory).trimStart('/').split("/").joinToString("/") { enc(it) }}?location[directory]=${enc(directory)}")
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 }
