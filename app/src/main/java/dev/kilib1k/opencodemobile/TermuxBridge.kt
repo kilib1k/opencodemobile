@@ -31,7 +31,11 @@ mkdir -p "${'$'}HOME/.opencodemobile"
   find "${'$'}PREFIX/etc/apt" -type f \( -name "*.list" -o -name "*.sources" \) -exec sed -i 's|https://packages.termux.dev/apt/termux-main|https://mirror.surf/termux/termux-main|g; s|https://packages-cf.termux.dev/apt/termux-main|https://mirror.surf/termux/termux-main|g' {} +
   pkg update -y &&
   pkg install -y proot-distro nodejs-lts &&
-  proot-distro install debian &&
+  if proot-distro login debian -- true >/dev/null 2>&1; then
+    echo "Debian container already exists; using it."
+  else
+    proot-distro install debian
+  fi &&
   proot-distro login debian -- bash -lc 'apt-get update && apt-get install -y nodejs npm ca-certificates git curl && npm install -g opencode-ai' &&
   echo READY
 ) > "${'$'}HOME/.opencodemobile/install.log" 2>&1
@@ -46,7 +50,7 @@ mkdir -p "${'$'}HOME/.opencodemobile"
         val patch = JSONObject().put("provider", JSONObject().put(id, provider))
         val encoded = Base64.encodeToString(patch.toString().toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
         run("""
-proot-distro login debian -- bash -lc 'mkdir -p ~/.config/opencode; node -e '''const fs=require("fs"),p=process.env.HOME+"/.config/opencode/opencode.json";let c={};try{c=JSON.parse(fs.readFileSync(p,"utf8"))}catch{};const x=JSON.parse(Buffer.from("$encoded","base64").toString());c.provider={...(c.provider||{}),...x.provider};fs.writeFileSync(p,JSON.stringify(c,null,2))''''
+proot-distro login debian -- bash -lc 'mkdir -p ~/.config/opencode; node -e '\''const fs=require("fs"),p=process.env.HOME+"/.config/opencode/opencode.json";let c={};try{c=JSON.parse(fs.readFileSync(p,"utf8"))}catch{};const x=JSON.parse(Buffer.from("$encoded","base64").toString());c.provider={...(c.provider||{}),...x.provider};fs.writeFileSync(p,JSON.stringify(c,null,2))'\'''
 """)
     }
 
