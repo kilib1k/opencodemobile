@@ -26,15 +26,25 @@ class OpenCodeApi {
         }
     }
     suspend fun health(): Boolean = runCatching { call("/api/info"); true }.getOrDefault(false)
-    suspend fun newSession(directory: String): String =
-        JSONObject(call("/api/session", "POST", JSONObject().put("directory", directory))).optString("id")
+    suspend fun newSession(directory: String): String {
+        // OpenCode resolves the working directory through location[directory], not a body field.
+        val response = JSONObject(call("/api/session?location[directory]=${enc(directory)}", "POST", JSONObject()))
+        val data = response.optJSONObject("data") ?: response.optJSONObject("session") ?: response
+        val id = data.optString("id").ifBlank { data.optString("sessionID") }
+        check(id.matches(Regex("ses_[A-Za-z0-9]+"))) {
+            "OpenCode вернул некорректный ID сессии: ${response.toString().take(500)}"
+        }
+        call("/api/session/${enc(id)}?location[directory]=${enc(directory)}")
+        return id
+    }
 
     suspend fun prompt(id: String, directory: String, text: String, model: String): String {
         val body = JSONObject().put("parts", JSONArray().put(JSONObject().put("type", "text").put("text", text)))
         if (model.contains("/")) body.put("model", JSONObject().put("providerID", model.substringBefore("/")).put("id", model.substringAfter("/")))
-        call("/api/session/$id/prompt", "POST", body)
-        call("/api/experimental/session/$id/wait", "POST")
-        return call("/api/session/$id/message?limit=30&order=desc")
+        val safeId = enc(id)
+        call("/api/session/$safeId/prompt?location[directory]=${enc(directory)}", "POST", body)
+        call("/api/experimental/session/$safeId/wait?location[directory]=${enc(directory)}", "POST")
+        return call("/api/session/$safeId/message?limit=30&order=desc&location[directory]=${enc(directory)}")
     }
     suspend fun providers() = JSONObject(call("/api/provider"))
     suspend fun models() = call("/api/model")
