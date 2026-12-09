@@ -124,7 +124,7 @@ private fun App() {
                     )
                     Tab.Files -> FilesScreen(directory, { directory = it }, fileList, openedPath, openedText,
                         load = { path -> launchTask {
-                            val response = api.listFiles(directory, path)
+                            val response = api.listFiles(path, path)
                             val arr = response.optJSONArray("data") ?: response.optJSONArray("data") ?: response.optJSONArray("items") ?: response.optJSONArray("files") ?: JSONArray()
                             fileList = (0 until arr.length()).mapNotNull { i ->
                                 val o = arr.optJSONObject(i)
