@@ -28,8 +28,14 @@ class OpenCodeApi {
 
     suspend fun health(): Boolean = runCatching { call("/api/info"); true }.getOrDefault(false)
 
-    suspend fun newSession(directory: String): String {
-        val response = JSONObject(call("/api/session?location[directory]=${enc(directory)}", "POST", JSONObject()))
+    suspend fun newSession(directory: String, model: String): String {
+        val body = JSONObject()
+        if (model.contains("/")) {
+            body.put("model", JSONObject()
+                .put("providerID", model.substringBefore("/"))
+                .put("id", model.substringAfter("/")))
+        }
+        val response = JSONObject(call("/api/session?location[directory]=${enc(directory)}", "POST", body))
         val data = response.optJSONObject("data") ?: response.optJSONObject("session") ?: response
         val id = data.optString("id").ifBlank { data.optString("sessionID") }
         check(id.matches(Regex("ses_[A-Za-z0-9]+"))) {
@@ -41,10 +47,9 @@ class OpenCodeApi {
     suspend fun prompt(id: String, directory: String, text: String, model: String): String {
         require(text.isNotBlank()) { "Сообщение пустое" }
 
-        // OpenCode 2.x expects the PromptInput object nested inside the prompt property.
-        val promptInput = JSONObject().put("text", text)
+        // OpenCode 2.x expects PromptInput as an object under the prompt property.
         val body = JSONObject()
-            .put("prompt", promptInput)
+            .put("prompt", JSONObject().put("text", text))
             .put("delivery", "steer")
 
         val safeId = enc(id)
