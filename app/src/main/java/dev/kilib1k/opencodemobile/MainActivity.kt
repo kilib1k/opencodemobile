@@ -283,11 +283,11 @@ private fun ModelsScreen(provider: String, setProvider: (String) -> Unit, key: S
 private fun renderParts(raw: String): String = runCatching {
     val root = JSONObject(raw)
     val items = root.optJSONArray("data") ?: root.optJSONArray("items") ?: root.optJSONArray("messages")
-    val message = if (items != null) {
+    val message = (if (items != null) {
         (0 until items.length()).asSequence()
             .mapNotNull { items.optJSONObject(it) }
             .firstOrNull { it.optString("type") == "assistant" }
-    } ?: root
+    } else null) ?: root
     val parts = message.optJSONArray("content") ?: message.optJSONArray("parts") ?: JSONArray()
     buildString {
         for (i in 0 until parts.length()) {
