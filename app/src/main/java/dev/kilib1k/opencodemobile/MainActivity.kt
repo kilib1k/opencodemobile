@@ -132,7 +132,7 @@ private fun App() {
                             openedPath = path; openedText = api.readFile(directory, path)
                         } }
                     )
-                    Tab.Models -> ModelsScreen(provider, { provider = it }, key, { key = it }, model, { model = it }, providerData,
+                    Tab.Models -> ModelsScreen(provider, { provider = it }, key, { key = it }, model, { model = it }, providerData, bridge,
                         refresh = { launchTask { providerData = api.providers(); snackbar = "Список провайдеров обновлён" } },
                         connect = { launchTask { api.connect(provider, key); key = ""; snackbar = "API-ключ сохранён в OpenCode" } }
                     )
@@ -239,7 +239,12 @@ private fun FilesScreen(directory: String, setDirectory: (String) -> Unit, files
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ModelsScreen(provider: String, setProvider: (String) -> Unit, key: String, setKey: (String) -> Unit, model: String, setModel: (String) -> Unit,
-                         data: JSONObject, refresh: () -> Unit, connect: () -> Unit) {
+                         data: JSONObject, bridge: TermuxBridge, refresh: () -> Unit, connect: () -> Unit) {
+    var customId by remember { mutableStateOf("my-provider") }
+    var customName by remember { mutableStateOf("My Provider") }
+    var endpoint by remember { mutableStateOf("https://api.example.com/v1") }
+    var customModel by remember { mutableStateOf("model-id") }
+    var customKey by remember { mutableStateOf("") }
     val providers = listOf("anthropic" to "Claude", "openai" to "OpenAI / ChatGPT", "google" to "Google Gemini", "openrouter" to "OpenRouter", "deepseek" to "DeepSeek", "xai" to "xAI", "groq" to "Groq")
     var expanded by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -257,7 +262,21 @@ private fun ModelsScreen(provider: String, setProvider: (String) -> Unit, key: S
         Text("Активная модель", style = MaterialTheme.typography.titleLarge)
         OutlinedTextField(model, setModel, Modifier.fillMaxWidth(), label = { Text("provider/model") }, placeholder = { Text("anthropic/claude-sonnet-4-5") })
         OutlinedButton(onClick = refresh, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Refresh, null); Text("Обновить провайдеров") }
-        Text("OpenCode поддерживает встроенные интеграции и пользовательские провайдеры. Для кастомного endpoint потребуется конфигурация OpenCode.", style = MaterialTheme.typography.bodySmall)
+        HorizontalDivider()
+        Text("Свой OpenAI-compatible API", style = MaterialTheme.typography.titleLarge)
+        OutlinedTextField(customId, { customId = it }, Modifier.fillMaxWidth(), label = { Text("ID провайдера") }, singleLine = true)
+        OutlinedTextField(customName, { customName = it }, Modifier.fillMaxWidth(), label = { Text("Название") }, singleLine = true)
+        OutlinedTextField(endpoint, { endpoint = it }, Modifier.fillMaxWidth(), label = { Text("Base URL") }, singleLine = true)
+        OutlinedTextField(customModel, { customModel = it }, Modifier.fillMaxWidth(), label = { Text("ID модели") }, singleLine = true)
+        OutlinedTextField(customKey, { customKey = it }, Modifier.fillMaxWidth(), label = { Text("API-ключ") }, singleLine = true)
+        OutlinedButton(onClick = {
+            bridge.addCustomProvider(customId.trim(), customName.trim(), endpoint.trim(), customModel.trim(), customKey)
+            setModel("${customId.trim()}/${customModel.trim()}")
+            customKey = ""
+        }, enabled = customId.isNotBlank() && customName.isNotBlank() && endpoint.startsWith("http") && customModel.isNotBlank() && customKey.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+            Text("Добавить провайдера")
+        }
+        Text("Пользовательский endpoint сохраняется в ~/.config/opencode/opencode.json внутри Debian. API-ключ хранится в конфигурации OpenCode.", style = MaterialTheme.typography.bodySmall)
     }
 }
 
