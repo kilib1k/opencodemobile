@@ -114,7 +114,7 @@ private fun App() {
                         send = { launchTask {
                             if (!server) { bridge.startServer(); delay(1500); server = api.health() }
                             check(server) { "OpenCode Server не запущен. Сначала установите окружение на главной." }
-                            if (session.isBlank()) session = api.newSession(directory)
+                            if (session.isBlank()) session = api.newSession(directory, model)
                             val sent = prompt
                             transcript += "\n\n❯ $sent\n"
                             prompt = ""
