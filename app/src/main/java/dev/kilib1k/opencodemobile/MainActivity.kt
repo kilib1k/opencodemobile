@@ -282,28 +282,33 @@ private fun ModelsScreen(provider: String, setProvider: (String) -> Unit, key: S
 
 private fun renderParts(raw: String): String = runCatching {
     val root = JSONObject(raw)
-    val items = root.optJSONArray("items") ?: root.optJSONArray("messages")
+    val items = root.optJSONArray("data") ?: root.optJSONArray("items") ?: root.optJSONArray("messages")
     val message = if (items != null) {
         (items.length() - 1 downTo 0).asSequence()
             .mapNotNull { items.optJSONObject(it) }
-            .firstOrNull { it.optJSONObject("info")?.optString("role") == "assistant" || it.optString("role") == "assistant" }
+            .firstOrNull { it.optString("type") == "assistant" }
     } ?: root
-    val parts = message.optJSONArray("parts") ?: JSONArray()
+    val parts = message.optJSONArray("content") ?: message.optJSONArray("parts") ?: JSONArray()
     buildString {
         for (i in 0 until parts.length()) {
             val part = parts.optJSONObject(i) ?: continue
             when (part.optString("type")) {
-                "text" -> append(part.optString("text")).append("\\n")
+                "text" -> append(part.optString("text")).append("\n")
+                "reasoning" -> append("[REASONING] ").append(part.optString("text")).append("\n")
                 "tool" -> {
                     val state = part.optJSONObject("state")
-                    append("\\n[TOOL CALL] ").append(part.optString("tool"))
-                        .append(" · ").append(state?.optString("status") ?: "running").append("\\n")
+                    append("\n[TOOL CALL] ").append(part.optString("name", part.optString("tool")))
+                        .append(" · ").append(state?.optString("status") ?: "running").append("\n")
                     if (state != null) {
-                        append("Input: ").append(state.opt("input")?.toString().orEmpty()).append("\\n")
-                        append("Output: ").append(state.optString("output")).append("\\n")
+                        append("Input: ").append(state.opt("input")?.toString().orEmpty()).append("\n")
+                        val output = state.optJSONArray("content")
+                        if (output != null) {
+                            for (j in 0 until output.length()) append(output.optJSONObject(j)?.optString("text") ?: output.opt(j).toString()).append("\n")
+                        }
+                        state.optString("error").takeIf { it.isNotBlank() }?.let { append("Error: ").append(it).append("\n") }
                     }
                 }
-                else -> append(part.toString()).append("\\n")
+                else -> append(part.toString()).append("\n")
             }
         }
     }.ifBlank { message.toString() }
