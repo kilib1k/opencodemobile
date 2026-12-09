@@ -1,6 +1,8 @@
 package dev.kilib1k.opencodemobile
 
 import android.os.Bundle
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -68,7 +70,16 @@ private fun App() {
     fun launchTask(block: suspend () -> Unit) {
         scope.launch {
             busy = true
-            try { block() } catch (e: Exception) { snackbar = e.message ?: "Ошибка" } finally { busy = false }
+            try { block() } catch (e: Exception) {
+                val details = generateSequence(e) { it.cause }
+                    .mapNotNull { it.message?.takeIf(String::isNotBlank) }
+                    .distinct()
+                    .joinToString("\\nCaused by: ")
+                    .ifBlank { e::class.java.simpleName }
+                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("OpenCode Mobile error", details))
+                snackbar = "Ошибка скопирована в буфер обмена"
+            } finally { busy = false }
         }
     }
 
