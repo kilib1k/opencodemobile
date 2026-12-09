@@ -71,10 +71,13 @@ private fun App() {
         scope.launch {
             busy = true
             try { block() } catch (e: Exception) {
-                val details = generateSequence(e) { it.cause }
-                    .mapNotNull { it.message?.takeIf(String::isNotBlank) }
-                    .distinct()
-                    .joinToString("\\nCaused by: ")
+                val errorMessages = mutableListOf<String>()
+                var cause: Throwable? = e
+                while (cause != null) {
+                    cause.message?.takeIf { it.isNotBlank() }?.let { errorMessages.add(it) }
+                    cause = cause.cause
+                }
+                val details = errorMessages.distinct().joinToString("\nCaused by: ")
                     .ifBlank { e::class.java.simpleName }
                 val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText("OpenCode Mobile error", details))
