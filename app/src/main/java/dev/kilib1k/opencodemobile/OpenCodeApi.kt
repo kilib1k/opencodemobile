@@ -39,7 +39,9 @@ class OpenCodeApi {
     suspend fun providers() = JSONObject(call("/api/provider"))
     suspend fun models() = call("/api/model")
     suspend fun connect(id: String, key: String) {
-        call("/auth/$id", "PUT", JSONObject().put("type", "api").put("key", key))
+        val body = JSONObject().put("fields", JSONObject().put("key", key))
+        runCatching { call("/api/integration/$id/connect/key", "POST", body) }
+            .getOrElse { call("/auth/$id", "PUT", JSONObject().put("type", "api").put("key", key)) }
     }
     suspend fun listFiles(directory: String, path: String): JSONObject =
         JSONObject(call("/api/fs/list?path=${enc(path)}&location[directory]=${enc(directory)}"))
