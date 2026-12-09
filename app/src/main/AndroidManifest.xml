@@ -4,6 +4,7 @@
     <queries><package android:name="com.termux"/></queries>
     <application android:allowBackup="false" android:label="OpenCode Mobile"
         android:theme="@android:style/Theme.Material.Light.NoActionBar" android:usesCleartextTraffic="true">
+        <receiver android:name=".TermuxCommandResultReceiver" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
