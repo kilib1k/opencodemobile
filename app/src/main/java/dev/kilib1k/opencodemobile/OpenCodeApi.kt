@@ -47,8 +47,10 @@ class OpenCodeApi {
     suspend fun prompt(id: String, directory: String, text: String, model: String): String {
         require(text.isNotBlank()) { "Сообщение пустое" }
 
-        // OpenCode's session.prompt endpoint expects PromptInput fields at the top level.
-        val body = JSONObject().put("text", text).put("delivery", "steer")
+        // This server version wraps PromptInput in the "prompt" field.
+        val body = JSONObject()
+            .put("prompt", JSONObject().put("text", text))
+            .put("delivery", "steer")
         val safeId = enc(id)
         call("/api/session/$safeId/prompt?location[directory]=${enc(directory)}", "POST", body)
         call("/api/experimental/session/$safeId/wait?location[directory]=${enc(directory)}", "POST")
