@@ -114,11 +114,17 @@ private fun App() {
                         send = { launchTask {
                             if (!server) { bridge.startServer(); delay(1500); server = api.health() }
                             check(server) { "OpenCode Server не запущен. Сначала установите окружение на главной." }
-                            if (session.isBlank()) session = api.newSession(directory, model)
                             val sent = prompt
-                            transcript += "\n\n❯ $sent\n"
-                            prompt = ""
-                            transcript += renderParts(api.prompt(session, directory, sent, model)) + "\n"
+                            try {
+                                if (session.isBlank()) session = api.newSession(directory, model)
+                                transcript += "\n\n❯ $sent\n"
+                                prompt = ""
+                                transcript += renderParts(api.prompt(session, directory, sent, model)) + "\n"
+                            } catch (e: Exception) {
+                                val serverLog = bridge.readServerLog()
+                                transcript += "\n\n[ОШИБКА] ${e.message}\n\n[ЛОГ OPENCODE SERVER]\n${serverLog.takeLast(7000)}\n"
+                                throw IllegalStateException("${e.message}\nЛог сервера добавлен в историю чата.", e)
+                            }
                         } },
                         newChat = { session = ""; transcript = "" }
                     )
