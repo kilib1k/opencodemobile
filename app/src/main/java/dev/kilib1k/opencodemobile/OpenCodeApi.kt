@@ -12,7 +12,7 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 class OpenCodeApi {
-    private val http = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
+    private val http = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(180, TimeUnit.SECONDS).build()
     private val json = "application/json; charset=utf-8".toMediaType()
     private val base = "http://127.0.0.1:4096"
     private suspend fun call(path: String, method: String = "GET", body: JSONObject? = null): String = withContext(Dispatchers.IO) {
@@ -25,22 +25,25 @@ class OpenCodeApi {
             text
         }
     }
-    suspend fun health() = runCatching { call("/global/health"); true }.getOrDefault(false)
-    suspend fun newSession(directory: String): String = JSONObject(call("/session?directory=${enc(directory)}", "POST", JSONObject())).optString("id")
+    suspend fun health(): Boolean = runCatching { call("/api/info").contains("ready") || true }.getOrDefault(false)
+    suspend fun newSession(directory: String): String =
+        JSONObject(call("/api/session?directory=${enc(directory)}", "POST", JSONObject())).optString("id")
+
     suspend fun prompt(id: String, directory: String, text: String, model: String): String {
         val body = JSONObject().put("parts", JSONArray().put(JSONObject().put("type", "text").put("text", text)))
-        if (model.contains("/")) {
-            val p = model.substringBefore("/")
-            val m = model.substringAfter("/")
-            body.put("model", JSONObject().put("providerID", p).put("modelID", m))
-        }
-        return call("/session/$id/message?directory=${enc(directory)}", "POST", body)
+        if (model.contains("/")) body.put("model", JSONObject().put("providerID", model.substringBefore("/")).put("id", model.substringAfter("/")))
+        call("/api/session/$id/prompt?directory=${enc(directory)}", "POST", body)
+        call("/api/experimental/session/$id/wait?directory=${enc(directory)}", "POST")
+        return call("/api/session/$id/message?limit=30&order=desc&directory=${enc(directory)}")
     }
-    suspend fun providers() = JSONObject(call("/provider"))
-    suspend fun connect(id: String, key: String) { call("/auth/$id", "PUT", JSONObject().put("type", "api").put("key", key)) }
-    suspend fun listFiles(directory: String, path: String): JSONArray =
-        JSONArray(call("/file?directory=${enc(directory)}&path=${enc(path)}"))
+    suspend fun providers() = JSONObject(call("/api/provider"))
+    suspend fun models() = call("/api/model")
+    suspend fun connect(id: String, key: String) {
+        call("/auth/$id", "PUT", JSONObject().put("type", "api").put("key", key))
+    }
+    suspend fun listFiles(directory: String, path: String): JSONObject =
+        JSONObject(call("/api/fs/list?path=${enc(path)}&location[directory]=${enc(directory)}"))
     suspend fun readFile(directory: String, path: String): String =
-        call("/file/content?directory=${enc(directory)}&path=${enc(path)}")
+        call("/api/fs/read/${path.trimStart('/').split("/").joinToString("/") { enc(it) }}?location[directory]=${enc(directory)}")
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 }
