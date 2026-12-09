@@ -103,7 +103,7 @@ private fun App() {
                     Tab.Files -> FilesScreen(directory, { directory = it }, fileList, openedPath, openedText,
                         load = { path -> launchTask {
                             val response = api.listFiles(directory, path)
-                            val arr = response.optJSONArray("items") ?: response.optJSONArray("files") ?: JSONArray()
+                            val arr = response.optJSONArray("data") ?: response.optJSONArray("items") ?: response.optJSONArray("files") ?: JSONArray()
                             fileList = (0 until arr.length()).mapNotNull { i ->
                                 val o = arr.optJSONObject(i)
                                 if (o == null) arr.optString(i).takeIf { it.isNotBlank() }
@@ -193,7 +193,7 @@ private fun ChatScreen(prompt: String, onPrompt: (String) -> Unit, transcript: S
         Card(Modifier.weight(1f).fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
             if (transcript.isBlank()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Rounded.Terminal, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.Rounded.Code, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(12.dp)); Text("С чего начнём?", style = MaterialTheme.typography.titleLarge)
                     Text("Опиши задачу для OpenCode.")
                 }
