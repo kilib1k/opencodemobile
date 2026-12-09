@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -108,7 +109,7 @@ private fun App() {
                             }
                             openedPath = ""; openedText = ""
                         } },
-                        open = { name -> launchTask {
+                        open = { name -> if (name.isBlank()) { openedPath = ""; openedText = "" } else launchTask {
                             val path = if (directory.endsWith("/")) directory + name else "$directory/$name"
                             openedPath = path; openedText = api.readFile(directory, path)
                         } }
@@ -209,8 +210,7 @@ private fun FilesScreen(directory: String, setDirectory: (String) -> Unit, files
             Text(content, Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(8.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
         } else {
             LazyColumn(Modifier.weight(1f)) {
-                items(files) { name -> ListItem(headlineContent = { Text(name) }, leadingContent = { Icon(Icons.Rounded.InsertDriveFile, null) }, modifier = Modifier.fillMaxWidth())
-                    .also { /* row click is attached below */ }
+                items(files) { name -> ListItem(headlineContent = { Text(name) }, leadingContent = { Icon(Icons.Rounded.InsertDriveFile, null) }, modifier = Modifier.fillMaxWidth().clickable { open(name) })
                 }
             }
             Text("Содержимое каталога будет показано после загрузки.", style = MaterialTheme.typography.bodySmall)
