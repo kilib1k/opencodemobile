@@ -65,16 +65,16 @@ class TermuxBridge(private val context: Context) {
     private suspend fun runLogged(command: String, stage: String, progress: Float, onProgress: (Float, String, String) -> Unit) {
         val id = UUID.randomUUID().toString().replace("-", "")
         val home = "/data/data/com.termux/files/home"
-        val log = "$$home/.opencodemobile/install.log"
-        val status = "$$home/.opencodemobile/$$id.exit"
-        val payload = "set +e\n$$command\nrc=\$?\necho \$rc > '$$status'\nexit \$rc\n"
+        val log = "$home/.opencodemobile/install.log"
+        val status = "$home/.opencodemobile/$id.exit"
+        val payload = "set +e\n$command\nrc=\$?\necho \$rc > '$status'\nexit \$rc\n"
         val encoded = Base64.encodeToString(payload.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-        val launch = "mkdir -p \"$$home/.opencodemobile\"; rm -f \"$$status\"; nohup bash -c \"echo '$$encoded' | base64 -d | bash\" >> \"$$log\" 2>&1 </dev/null & echo started"
+        val launch = "mkdir -p \"$home/.opencodemobile\"; rm -f \"$status\"; nohup bash -c \"echo '$encoded' | base64 -d | bash\" >> \"$log\" 2>&1 </dev/null & echo started"
         run(launch)
         var lastLog = ""
         withTimeout(15 * 60 * 1000L) {
             while (true) {
-                val snapshot = runAndWait("if [ -f \"$$status\" ]; then printf '__STATE=EXIT:'; cat \"$$status\"; else echo '__STATE=RUNNING'; fi; echo __LOG__; tail -n 180 \"$$log\" 2>/dev/null")
+                val snapshot = runAndWait("if [ -f \"$status\" ]; then printf '__STATE=EXIT:'; cat \"$status\"; else echo '__STATE=RUNNING'; fi; echo __LOG__; tail -n 180 \"$log\" 2>/dev/null")
                 val state = snapshot.substringBefore("__LOG__").trim()
                 val exitMarker = state.substringAfter("__STATE=EXIT:", "").takeIf { state.startsWith("__STATE=EXIT:") }?.trim()
                 val visibleLog = snapshot.substringAfter("__LOG__\n", "")
@@ -84,7 +84,7 @@ class TermuxBridge(private val context: Context) {
                 }
                 if (exitMarker != null) {
                     val code = exitMarker.toIntOrNull() ?: -1
-                    check(code == 0) { "$$stage завершился с кодом $$code:\n$${lastLog.takeLast(2500)}" }
+                    check(code == 0) { "$stage завершился с кодом $code:\n${lastLog.takeLast(2500)}" }
                     return@withTimeout
                 }
                 delay(900)
@@ -132,7 +132,7 @@ opencode --version
         val patch = JSONObject().put("provider", JSONObject().put(id, provider))
         val encoded = Base64.encodeToString(patch.toString().toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
         run("""
-proot-distro login debian -- bash -lc 'mkdir -p ~/.config/opencode; node -e '\''const fs=require("fs"),p=process.env.HOME+"/.config/opencode/opencode.json";let c={};try{c=JSON.parse(fs.readFileSync(p,"utf8"))}catch{};const x=JSON.parse(Buffer.from("$$encoded","base64").toString());c.provider={...(c.provider||{}),...x.provider};fs.writeFileSync(p,JSON.stringify(c,null,2))'\'''
+proot-distro login debian -- bash -lc 'mkdir -p ~/.config/opencode; node -e '\''const fs=require("fs"),p=process.env.HOME+"/.config/opencode/opencode.json";let c={};try{c=JSON.parse(fs.readFileSync(p,"utf8"))}catch{};const x=JSON.parse(Buffer.from("$encoded","base64").toString());c.provider={...(c.provider||{}),...x.provider};fs.writeFileSync(p,JSON.stringify(c,null,2))'\'''
 """)
     }
 
