@@ -284,7 +284,7 @@ private fun renderParts(raw: String): String = runCatching {
     val root = JSONObject(raw)
     val items = root.optJSONArray("data") ?: root.optJSONArray("items") ?: root.optJSONArray("messages")
     val message = if (items != null) {
-        (items.length() - 1 downTo 0).asSequence()
+        (0 until items.length()).asSequence()
             .mapNotNull { items.optJSONObject(it) }
             .firstOrNull { it.optString("type") == "assistant" }
     } ?: root
