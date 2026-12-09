@@ -106,7 +106,7 @@ else
 fi
 """, "Проверка Debian-контейнера", 0.36f, onProgress)
         runLogged("""
-proot-distro login debian -- bash -lc 'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y nodejs npm ca-certificates git curl'
+proot-distro login debian -- bash -lc 'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y nodejs npm ca-certificates git curl && mkdir -p /workspace /root/projects'
 """, "Подготовка пакетов Debian", 0.62f, onProgress)
         runLogged("""
 proot-distro login debian -- bash -lc '
