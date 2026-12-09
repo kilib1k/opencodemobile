@@ -22,7 +22,7 @@ class TermuxBridge(private val context: Context) {
             putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-lc", command))
             putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
             putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
-            if (result != null) putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", result)
+            if (result != null) putExtra("pendingIntent", result)
         }
     }
 
