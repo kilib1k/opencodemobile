@@ -64,6 +64,7 @@ private fun App() {
     val snackState = remember { SnackbarHostState() }
 
     LaunchedEffect(snackbar) { if (snackbar.isNotBlank()) { snackState.showSnackbar(snackbar); snackbar = "" } }
+    LaunchedEffect(showSetupLog) { if (showSetupLog && setupLog.isBlank()) setupLog = runCatching { bridge.readInstallLog() }.getOrDefault("Не удалось прочитать лог Termux.") }
     fun launchTask(block: suspend () -> Unit) {
         scope.launch {
             busy = true
@@ -94,10 +95,10 @@ private fun App() {
                                 bridge.setup { value, stage, log -> setupProgress = value; setupStage = stage; setupLog = log }
                                 notice = "OpenCode готов. Запускаю сервер…"
                                 bridge.startServer()
-                                repeat(20) {
+                                for (attempt in 0 until 20) {
                                     delay(600)
                                     server = api.health()
-                                    if (server) return@repeat
+                                    if (server) break
                                 }
                                 if (server) { tab = Tab.Chat; snackbar = "OpenCode запущен — можно работать" }
                                 else snackbar = "OpenCode установлен, но сервер не ответил. Проверь логи."
