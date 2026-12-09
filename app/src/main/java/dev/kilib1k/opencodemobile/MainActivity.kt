@@ -262,23 +262,30 @@ private fun ModelsScreen(provider: String, setProvider: (String) -> Unit, key: S
 }
 
 private fun renderParts(raw: String): String = runCatching {
-    val obj = JSONObject(raw)
-    val parts = obj.optJSONArray("parts") ?: JSONArray()
+    val root = JSONObject(raw)
+    val items = root.optJSONArray("items") ?: root.optJSONArray("messages")
+    val message = if (items != null) {
+        (items.length() - 1 downTo 0).asSequence()
+            .mapNotNull { items.optJSONObject(it) }
+            .firstOrNull { it.optJSONObject("info")?.optString("role") == "assistant" || it.optString("role") == "assistant" }
+    } ?: root
+    val parts = message.optJSONArray("parts") ?: JSONArray()
     buildString {
         for (i in 0 until parts.length()) {
-            val p = parts.optJSONObject(i) ?: continue
-            when (p.optString("type")) {
-                "text" -> append(p.optString("text")).append("\n")
+            val part = parts.optJSONObject(i) ?: continue
+            when (part.optString("type")) {
+                "text" -> append(part.optString("text")).append("\\n")
                 "tool" -> {
-                    val state = p.optJSONObject("state")
-                    append("\n[TOOL CALL] ").append(p.optString("tool")).append(" · ").append(state?.optString("status") ?: "running").append("\n")
+                    val state = part.optJSONObject("state")
+                    append("\\n[TOOL CALL] ").append(part.optString("tool"))
+                        .append(" · ").append(state?.optString("status") ?: "running").append("\\n")
                     if (state != null) {
-                        append(state.optString("input")).append("\n")
-                        append(state.optString("output")).append("\n")
+                        append("Input: ").append(state.opt("input")?.toString().orEmpty()).append("\\n")
+                        append("Output: ").append(state.optString("output")).append("\\n")
                     }
                 }
-                else -> append(p.toString()).append("\n")
+                else -> append(part.toString()).append("\\n")
             }
         }
-    }.ifBlank { raw }
+    }.ifBlank { message.toString() }
 }.getOrDefault(raw)
