@@ -64,18 +64,20 @@ class TermuxBridge(private val context: Context) {
 
     private suspend fun runLogged(command: String, stage: String, progress: Float, onProgress: (Float, String, String) -> Unit) {
         val id = UUID.randomUUID().toString().replace("-", "")
-        val log = "\$HOME/.opencodemobile/install.log"
-        val status = "\$HOME/.opencodemobile/$id.exit"
-        val payload = "set +e\n$command\nrc=\$?\necho \\\$rc > '$status'\nexit \\\$rc\n"
+        val home = "/data/data/com.termux/files/home"
+        val log = "$home/.opencodemobile/install.log"
+        val status = "$home/.opencodemobile/$id.exit"
+        val payload = "set +e\n$command\nrc=\$?\necho \$rc > '$status'\nexit \$rc\n"
         val encoded = Base64.encodeToString(payload.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-        val launch = "mkdir -p \\\$HOME/.opencodemobile; rm -f '$status'; nohup bash -c \"echo '$encoded' | base64 -d | bash\" >> '$log' 2>&1 </dev/null & echo started"
+        val launch = "mkdir -p \"$home/.opencodemobile\"; rm -f \"$status\"; nohup bash -c \"echo '$encoded' | base64 -d | bash\" >> \"$log\" 2>&1 </dev/null & echo started"
         run(launch)
         var lastLog = ""
         withTimeout(15 * 60 * 1000L) {
             while (true) {
-                val snapshot = runAndWait("if [ -f '$status' ]; then printf '__EXIT:'; cat '$status'; else echo '__RUNNING'; fi; tail -n 180 '$log' 2>/dev/null")
-                val exitMarker = snapshot.substringAfter("__EXIT:", "").lineSequence().firstOrNull()?.trim()
-                val visibleLog = snapshot.substringAfter("__RUNNING", snapshot).substringAfterLast("__EXIT:", snapshot)
+                val snapshot = runAndWait("if [ -f \"$status\" ]; then printf '__STATE=EXIT:'; cat \"$status\"; else echo '__STATE=RUNNING'; fi; echo __LOG__; tail -n 180 \"$log\" 2>/dev/null")
+                val state = snapshot.substringBefore("__LOG__").trim()
+                val exitMarker = state.substringAfter("__STATE=EXIT:", "").takeIf { state.startsWith("__STATE=EXIT:") }?.trim()
+                val visibleLog = snapshot.substringAfter("__LOG__\n", "")
                 if (visibleLog != lastLog) {
                     lastLog = visibleLog
                     onProgress(progress, stage, visibleLog.takeLast(18000))
@@ -121,7 +123,7 @@ opencode --version
         onProgress(1f, "OpenCode установлен и готов", "")
     }
 
-    suspend fun readInstallLog(): String = runAndWait("tail -n 300 \\\$HOME/.opencodemobile/install.log 2>/dev/null || true")
+    suspend fun readInstallLog(): String = runAndWait("tail -n 300 /data/data/com.termux/files/home/.opencodemobile/install.log 2>/dev/null || true")
 
     fun addCustomProvider(id: String, name: String, endpoint: String, model: String, apiKey: String) {
         val provider = JSONObject().put("name", name).put("npm", "@ai-sdk/openai-compatible")
