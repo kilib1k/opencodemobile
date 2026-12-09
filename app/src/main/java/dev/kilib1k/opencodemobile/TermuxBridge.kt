@@ -21,7 +21,7 @@ class TermuxBridge(private val context: Context) {
         context.startService(intent)
     }
 
-    fun setup() = run("""mkdir -p "$HOME/.opencodemobile"; (pkg update -y && pkg install -y proot-distro nodejs-lts && proot-distro install debian && proot-distro login debian -- bash -lc 'apt-get update && apt-get install -y nodejs npm ca-certificates git curl && npm install -g @opencode/cli' && echo READY) > "$HOME/.opencodemobile/install.log" 2>&1""")
+    fun setup() = run("""mkdir -p "$HOME/.opencodemobile"; (find "$PREFIX/etc/apt" -type f \( -name '*.list' -o -name '*.sources' \) -exec sed -i 's|https://packages.termux.dev/apt/termux-main|https://mirror.surf/termux/termux-main|g; s|https://packages-cf.termux.dev/apt/termux-main|https://mirror.surf/termux/termux-main|g' {} +; pkg update -y && pkg install -y proot-distro nodejs-lts && proot-distro install debian && proot-distro login debian -- bash -lc 'apt-get update && apt-get install -y nodejs npm ca-certificates git curl && npm install -g @opencode/cli' && echo READY) > "$HOME/.opencodemobile/install.log" 2>&1""")
 
-    fun startServer() = run("""proot-distro login debian -- bash -lc 'if ! pgrep -f "opencode serve" >/dev/null; then nohup opencode serve --hostname 127.0.0.1 --port 4096 > "$HOME/opencode-server.log" 2>&1 & fi'""")
+    fun startServer() = run("""proot-distro login debian -- bash -lc 'if ! pgrep -x opencode >/dev/null; then nohup opencode serve --hostname 127.0.0.1 --port 4096 > "$HOME/opencode-server.log" 2>&1 & fi'""")
 }
