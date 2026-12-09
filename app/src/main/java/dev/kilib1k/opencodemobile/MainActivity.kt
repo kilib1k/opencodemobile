@@ -44,6 +44,8 @@ private fun App() {
     var termux by remember { mutableStateOf(bridge.installed()) }
     var server by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var setupProgress by remember { mutableStateOf<Float?>(null) }
+    var setupStage by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
     var snackbar by remember { mutableStateOf("") }
     var session by remember { mutableStateOf("") }
@@ -82,9 +84,19 @@ private fun App() {
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
                 when (tab) {
-                    Tab.Home -> HomeScreen(termux, server, busy, notice,
+                    Tab.Home -> HomeScreen(termux, server, busy, notice, setupProgress, setupStage,
                         check = { termux = bridge.installed(); if (!termux) snackbar = "Установите Termux из F-Droid или GitHub" },
-                        setup = { launchTask { bridge.setup(); notice = "Установка запущена в Termux. Лог: ~/.opencodemobile/install.log"; snackbar = "Debian и OpenCode устанавливаются в фоне" } },
+                        setup = { launchTask {
+                            setupProgress = 0f
+                            try {
+                                bridge.setup { value, stage -> setupProgress = value; setupStage = stage }
+                                notice = "Debian и OpenCode готовы"
+                                snackbar = "Окружение успешно настроено"
+                            } catch (e: Exception) {
+                                notice = "Ошибка настройки: ${e.message}"
+                                throw e
+                            } finally { setupProgress = null }
+                        } },
                         start = { launchTask { bridge.startServer(); delay(1800); server = api.health(); notice = if (server) "OpenCode Server запущен" else "Команда отправлена. Подождите и проверьте снова." } }
                     )
                     Tab.Chat -> ChatScreen(prompt, { prompt = it }, transcript, busy, model,
@@ -144,7 +156,7 @@ private fun App() {
 }
 
 @Composable
-private fun HomeScreen(termux: Boolean, server: Boolean, busy: Boolean, status: String, check: () -> Unit, setup: () -> Unit, start: () -> Unit) {
+private fun HomeScreen(termux: Boolean, server: Boolean, busy: Boolean, status: String, setupProgress: Float?, setupStage: String, check: () -> Unit, setup: () -> Unit, start: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
             Column(Modifier.padding(22.dp)) {
@@ -167,7 +179,12 @@ private fun HomeScreen(termux: Boolean, server: Boolean, busy: Boolean, status: 
                 HorizontalDivider()
                 Text("2. Установи Linux-окружение", style = MaterialTheme.typography.titleMedium)
                 Text("Установятся proot-distro, Debian, Node.js и OpenCode CLI. Процесс продолжится в Termux в фоне.")
-                Button(onClick = setup, enabled = termux && !busy, modifier = Modifier.fillMaxWidth()) { Text("Установить окружение") }
+                Button(onClick = setup, enabled = termux && !busy, modifier = Modifier.fillMaxWidth()) { Text(if (setupProgress != null) "Настройка…" else "Установить окружение") }
+                if (setupProgress != null) {
+                    LinearProgressIndicator(progress = { setupProgress }, modifier = Modifier.fillMaxWidth())
+                    Text(setupStage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${(setupProgress * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
+                }
             }
         }
         Text("Зеркало репозиториев Termux можно выбрать через termux-change-repo в самом Termux перед установкой.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
